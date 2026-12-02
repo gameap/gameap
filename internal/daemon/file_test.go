@@ -3,6 +3,7 @@ package daemon
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"io"
 	"log/slog"
 	"strings"
@@ -1952,7 +1953,7 @@ func TestFileService_Hash(t *testing.T) {
 							Algorithm: proto.HashAlgorithm_HASH_ALGORITHM_SHA256,
 							Hashes: []*proto.FileHash{
 								{Path: "a.txt", Hash: "aa", Size: 1},
-								{Path: "missing.txt", Error: "no such file"},
+								{Path: "missing.txt", Error: "lstatat missing.txt: no such file or directory"},
 							},
 						},
 					},
@@ -2035,7 +2036,7 @@ func TestFileService_Hash(t *testing.T) {
 			require.NotNil(t, got)
 			require.Len(t, got.Hashes, tt.wantHashes)
 			assert.Equal(t, "aa", got.Hashes[0].Hash)
-			assert.Equal(t, "no such file", got.Hashes[1].Error, "per-file error must survive")
+			assert.Equal(t, "file not found", got.Hashes[1].Error, "per-file error must be the kind of failure only")
 
 			require.NotNil(t, capturedReq, "gateway must receive the request")
 			assert.Equal(t, proto.FileOperationType_FILE_OPERATION_TYPE_HASH, capturedReq.Operation)
@@ -2081,6 +2082,184 @@ func TestFileService_Hash_routesToDispatcherWhenRemote(t *testing.T) {
 	require.NotNil(t, capturedReq, "dispatcher must receive operation request")
 	assert.Equal(t, proto.FileOperationType_FILE_OPERATION_TYPE_HASH, capturedReq.Operation)
 	assert.Equal(t, []string{"x.bin"}, capturedReq.GetHashParams().Paths)
+}
+
+// The daemon reports each file it could not hash in its own words, which can
+// name paths on the node, and the owner refusal adds uids, a user and a chown
+// command. The result keeps the kind of failure only, and the log the words.
+func TestFileService_Hash_perFileFailuresTellTheKindOnly(t *testing.T) {
+	t.Parallel()
+
+	const ownerRefusal = `permission denied: the game server directory does not belong to the user the game ` +
+		`server runs as: "servers/a" belongs to uid 0, and the game server runs as gameap, uid 1002. Make sure ` +
+		`it is the directory of this game server, then install the game server again, or see what in it is not ` +
+		`of uid 1002 with: find "/srv/gameap/servers/a" ! -user 1002, and run: chown -R 1002:1002 "/srv/gameap/servers/a"`
+
+	tests := []struct {
+		name      string
+		daemon    []*proto.FileHash
+		wantItems []*proto.FileHash
+	}{
+		{
+			name: "every_failure_tells_its_kind",
+			daemon: []*proto.FileHash{
+				{Path: "servers/a/server.cfg", Hash: "aa", Size: 3},
+				{Path: "servers/a/missing.cfg", Error: "lstatat missing.cfg: no such file or directory"},
+				{Path: "servers/a/secret.cfg", Error: ownerRefusal},
+				{Path: "servers/a/cstrike", Error: "is a directory"},
+				{Path: "servers/a/pipe", Error: "not a regular file"},
+				// A FIFO put in place of the file after the daemon's lstat: its open
+				// for the tenant refuses it.
+				{Path: "servers/a/swapped.cfg", Error: `"swapped.cfg" is a FIFO: not a regular file: operation not permitted`},
+				{Path: "servers/a/x.bin", Error: "work directory unavailable: open /srv/gameap: permission denied"},
+			},
+			wantItems: []*proto.FileHash{
+				{Path: "servers/a/server.cfg", Hash: "aa", Size: 3},
+				{Path: "servers/a/missing.cfg", Error: "file not found"},
+				{Path: "servers/a/secret.cfg", Error: "permission denied"},
+				{Path: "servers/a/cstrike", Error: "path is a directory"},
+				{Path: "servers/a/pipe", Error: "not a regular file"},
+				{Path: "servers/a/swapped.cfg", Error: "permission denied"},
+				{Path: "servers/a/x.bin", Error: "file operation failed"},
+			},
+		},
+		{
+			name: "a_hold_that_began_during_the_hash_keeps_the_files_hashed_before_it",
+			daemon: []*proto.FileHash{
+				{Path: "servers/a/server.cfg", Hash: "aa", Size: 3},
+				{Path: "servers/a/motd.txt", Error: daemonTextServerDirHeld},
+			},
+			wantItems: []*proto.FileHash{
+				{Path: "servers/a/server.cfg", Hash: "aa", Size: 3},
+				{Path: "servers/a/motd.txt", Error: "file is busy"},
+			},
+		},
+		{
+			name: "files_held_among_other_failures_are_busy",
+			daemon: []*proto.FileHash{
+				{Path: "servers/a/server.cfg", Error: daemonTextServerDirHeldEarlier},
+				{Path: "servers/b/motd.txt", Error: "lstatat motd.txt: no such file or directory"},
+			},
+			wantItems: []*proto.FileHash{
+				{Path: "servers/a/server.cfg", Error: "file is busy"},
+				{Path: "servers/b/motd.txt", Error: "file not found"},
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			// ARRANGE
+			const nodeID uint64 = 65
+
+			var logs bytes.Buffer
+
+			gateway := &fakeFileGateway{}
+			gateway.requestFileOp = func(
+				context.Context, uint64, *proto.FileOperationRequest,
+			) (*proto.FileOperationResponse, error) {
+				return &proto.FileOperationResponse{
+					Success: true,
+					Result: &proto.FileOperationResponse_HashResult{HashResult: &proto.HashResult{
+						Algorithm: proto.HashAlgorithm_HASH_ALGORITHM_SHA256,
+						Hashes:    tt.daemon,
+					}},
+				}, nil
+			}
+			registry := newFakeConnectionChecker()
+			registry.setConnected(nodeID, true)
+			s := NewFileService(
+				gateway, registry, &fakeFileDispatcher{}, files.NewInMemoryFileManager(), transfers.NewRegistry(),
+				slog.New(slog.NewJSONHandler(&logs, nil)),
+			)
+
+			paths := make([]string, 0, len(tt.daemon))
+			for _, h := range tt.daemon {
+				paths = append(paths, "/srv/gameap/"+h.GetPath())
+			}
+
+			// ACT
+			got, err := s.Hash(testContext(t), testNode(uint(nodeID), "/srv/gameap"), paths,
+				proto.HashAlgorithm_HASH_ALGORITHM_SHA256)
+
+			// ASSERT
+			require.NoError(t, err, "a hash not refused for every file as held must succeed")
+			require.NotNil(t, got)
+			assert.Equal(t, proto.HashAlgorithm_HASH_ALGORITHM_SHA256, got.GetAlgorithm())
+			require.Len(t, got.GetHashes(), len(tt.wantItems))
+
+			for i, want := range tt.wantItems {
+				item := got.GetHashes()[i]
+				assert.Equal(t, want.GetPath(), item.GetPath())
+				assert.Equal(t, want.GetHash(), item.GetHash())
+				assert.Equal(t, want.GetSize(), item.GetSize())
+				assert.Equal(t, want.GetError(), item.GetError(), "the error of %s", want.GetPath())
+
+				for _, nodeText := range []string{"servers/", "/srv", "uid", "chown", "being installed"} {
+					assert.NotContains(t, item.GetError(), nodeText, "the error of %s", want.GetPath())
+				}
+			}
+
+			wantLogged := make([]string, 0, len(tt.daemon))
+			for _, h := range tt.daemon {
+				if h.GetError() != "" {
+					wantLogged = append(wantLogged, h.GetPath()+": "+h.GetError())
+				}
+			}
+
+			var logLine struct {
+				Level    string   `json:"level"`
+				Msg      string   `json:"msg"`
+				NodeID   uint64   `json:"node_id"`
+				Failures []string `json:"failures"`
+			}
+			require.NoError(t, json.Unmarshal(logs.Bytes(), &logLine), "one log line is expected: %s", logs.String())
+			assert.Equal(t, "WARN", logLine.Level)
+			assert.Equal(t, "daemon could not hash files", logLine.Msg)
+			assert.Equal(t, nodeID, logLine.NodeID)
+			assert.Equal(t, wantLogged, logLine.Failures, "the daemon's own words must reach the log")
+		})
+	}
+}
+
+func TestFileService_Hash_hashedEveryFileLogsNothing(t *testing.T) {
+	t.Parallel()
+
+	// ARRANGE
+	var logs bytes.Buffer
+
+	gateway := &fakeFileGateway{}
+	gateway.requestFileOp = func(
+		context.Context, uint64, *proto.FileOperationRequest,
+	) (*proto.FileOperationResponse, error) {
+		return &proto.FileOperationResponse{
+			Success: true,
+			Result: &proto.FileOperationResponse_HashResult{HashResult: &proto.HashResult{
+				Algorithm: proto.HashAlgorithm_HASH_ALGORITHM_MD5,
+				Hashes:    []*proto.FileHash{{Path: "servers/a/server.cfg", Hash: "aa", Size: 3}},
+			}},
+		}, nil
+	}
+	registry := newFakeConnectionChecker()
+	registry.setConnected(66, true)
+	s := NewFileService(
+		gateway, registry, &fakeFileDispatcher{}, files.NewInMemoryFileManager(), transfers.NewRegistry(),
+		slog.New(slog.NewJSONHandler(&logs, nil)),
+	)
+
+	// ACT
+	got, err := s.Hash(testContext(t), testNode(66, "/srv/gameap"), []string{"/srv/gameap/servers/a/server.cfg"},
+		proto.HashAlgorithm_HASH_ALGORITHM_MD5)
+
+	// ASSERT
+	require.NoError(t, err)
+	require.Len(t, got.GetHashes(), 1)
+	assert.Equal(t, "aa", got.GetHashes()[0].GetHash())
+	assert.Equal(t, uint64(3), got.GetHashes()[0].GetSize())
+	assert.Empty(t, got.GetHashes()[0].GetError())
+	assert.Empty(t, logs.String(), "a hash without failures must not be logged")
 }
 
 func TestNewFileService_nilLoggerUsesDefault(t *testing.T) {
@@ -2161,6 +2340,16 @@ func TestFileService_doFileOperation_classifiesDaemonFailure(t *testing.T) {
 			wantOp:    "chmod",
 			wantErrIs: ErrPermissionDenied,
 			wantError: "permission denied",
+		},
+		{
+			name:        "remove_in_server_directory_held_by_installation_maps_to_ErrFileBusy",
+			daemonError: daemonTextServerDirHeld,
+			act: func(ctx context.Context, s *FileService, node *domain.Node) error {
+				return s.Remove(ctx, node, "/srv/servers/a/server.cfg", false)
+			},
+			wantOp:    "delete",
+			wantErrIs: ErrFileBusy,
+			wantError: "file is busy",
 		},
 		{
 			name:        "unknown_daemon_text_stays_opaque",

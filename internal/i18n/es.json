@@ -547,7 +547,7 @@
     "docker_installation_image": "Imagen para el paso de instalación. Funciona solo junto con docker_installation_script; de lo contrario se usa la instalación normal.",
     "docker_installation_script": "Contenido del script de instalación. Se ejecuta dentro del contenedor de instalación en /mnt/server, donde se monta el directorio del servidor.",
     "docker_installation_entrypoint": "Intérprete del script de instalación. Se detecta a partir del shebang de forma predeterminada; de lo contrario, /bin/sh.",
-    "docker_installation_user": "Usuario con el que se ejecuta la instalación. Root de forma predeterminada, así que recuerda hacer chown de los archivos al usuario del servidor al final del script."
+    "docker_installation_user": "Usuario con el que se ejecuta la instalación. De forma predeterminada, el usuario del servidor de juego; para un servidor sin usuario, el usuario con el que se ejecuta el daemon, normalmente root. Los daemons antiguos usan el usuario definido en la imagen, root en la mayoría de las imágenes. Para un script que instala paquetes, indica root. En Linux y macOS, una instalación como root, o como un usuario indicado por nombre en lugar de por uid:gid, solo se ejecuta si el directorio de trabajo y todos los directorios por encima del directorio del servidor pertenecen a root y nadie más puede escribir en ellos."
   },
   "modules": {
     "modules": "Módulos",

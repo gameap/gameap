@@ -93,7 +93,7 @@ func (i *Importer) buildEntities(
 		Engine:  "pelican",
 		Enabled: 1,
 		Metadata: domain.Metadata{
-			"pelican_egg": egg.Raw,
+			metadataKeyPelicanEgg: egg.Raw,
 		},
 	}
 
@@ -121,8 +121,11 @@ func (i *Importer) saveEntities(
 			return errors.WithMessage(err, "failed to find existing game")
 		}
 
+		var existingGameMetadata domain.Metadata
+
 		if len(existingGames) > 0 {
-			game.Metadata = mergeMetadata(existingGames[0].Metadata, game.Metadata)
+			existingGameMetadata = existingGames[0].Metadata
+			game.Metadata = mergeMetadata(existingGameMetadata, game.Metadata)
 		}
 
 		if err := i.gameRepo.Save(ctx, game); err != nil {
@@ -139,9 +142,16 @@ func (i *Importer) saveEntities(
 			return errors.WithMessage(err, "failed to find existing game mod")
 		}
 
+		setInstallationUser := true
+
 		if len(existingMods) > 0 {
+			setInstallationUser = !keepInstallationUser(existingGameMetadata, existingMods[0].Metadata)
 			gameMod.ID = existingMods[0].ID
 			gameMod.Metadata = mergeMetadata(existingMods[0].Metadata, gameMod.Metadata)
+		}
+
+		if setInstallationUser {
+			gameMod.Metadata[metadataKeyInstallationUser] = eggInstallationUser
 		}
 
 		if err := i.gameModRepo.Save(ctx, gameMod); err != nil {
@@ -241,16 +251,46 @@ func wrapInShell(cmd string) string {
 	return `/bin/sh -c "` + escaped + `"`
 }
 
+// Egg installation scripts are written for root and install packages, so the
+// import sets eggInstallationUser in a game mod it creates, and in an existing
+// one that keepInstallationUser does not keep, as a game mod of the game
+// catalogue. On Linux and macOS the daemon runs an installation as root, or as
+// a user given by name, only where the work directory and every directory
+// above the server directory belong to root and are writable by no one else.
+// For a script that does without root, an administrator removes the key or
+// leaves it empty, and the daemon installs as the game server user, unless a
+// server variable, the game metadata or the daemon's configuration names a
+// user. Importing an egg again keeps that choice.
+const (
+	metadataKeyInstallationUser = "docker_installation_user"
+	metadataKeyPelicanEgg       = "pelican_egg"
+	eggInstallationUser         = "root"
+)
+
+// keepInstallationUser reports whether an import into an existing game mod
+// leaves its installation user as it is: the game mod names one, or an egg was
+// imported into the game or the game mod before. Every import writes
+// pelican_egg into both, and every released importer set the user along with
+// it, so a missing key there is an administrator's choice. Both are checked:
+// an administrator may remove the row from the game mod, and an upgrade of the
+// game catalogue replaces the metadata of its games.
+func keepInstallationUser(gameMetadata, gameModMetadata domain.Metadata) bool {
+	_, named := gameModMetadata[metadataKeyInstallationUser]
+	_, gameFromEgg := gameMetadata[metadataKeyPelicanEgg]
+	_, gameModFromEgg := gameModMetadata[metadataKeyPelicanEgg]
+
+	return named || gameFromEgg || gameModFromEgg
+}
+
 func buildGameModMetadata(egg *gamesimport.PelicanEgg) domain.Metadata {
 	return domain.Metadata{
 		"docker_image":                   egg.FirstDockerImage(),
 		"docker_installation_script":     egg.Scripts.Installation.Script,
 		"docker_installation_image":      egg.Scripts.Installation.Container,
 		"docker_installation_entrypoint": egg.Scripts.Installation.Entrypoint,
-		"docker_installation_user":       "root",
 		"docker_startup_done":            egg.Config.Startup.Done,
 		"docker_workdir":                 "/home/container",
-		"pelican_egg":                    egg.Raw,
+		metadataKeyPelicanEgg:            egg.Raw,
 	}
 }
 

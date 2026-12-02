@@ -9,6 +9,28 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// daemonTextServerDirHeld is the daemon's refusal of a file manager request,
+// reading included, into a game server directory a container installation
+// holds: fsutil.ErrServerDirHeld wrapped with the directory relative to the
+// work directory.
+const daemonTextServerDirHeld = "servers/a: the game server directory is being installed, " +
+	"try again once the installation is over"
+
+// daemonTextServerDirHeldEarlier is the same refusal as unreleased builds of
+// the daemon worded it, for changes only. No released daemon sends it, but
+// the builds that did must keep getting 409 too.
+const daemonTextServerDirHeldEarlier = "servers/a: the game server directory is being installed, " +
+	"its files cannot be changed until the installation is over"
+
+// daemonRefusalsOfHeldServerDir names both wordings for subtests.
+var daemonRefusalsOfHeldServerDir = []struct {
+	name string
+	text string
+}{
+	{name: "current_wording", text: daemonTextServerDirHeld},
+	{name: "earlier_wording", text: daemonTextServerDirHeldEarlier},
+}
+
 func TestDaemonFileError_classification(t *testing.T) {
 	t.Parallel()
 
@@ -61,6 +83,12 @@ func TestDaemonFileError_classification(t *testing.T) {
 			wantStatus: http.StatusForbidden,
 		},
 		{
+			name:       "daemon_tenant_open_of_fifo",
+			msg:        `"console.log" is a FIFO: not a regular file: operation not permitted`,
+			wantErr:    ErrPermissionDenied,
+			wantStatus: http.StatusForbidden,
+		},
+		{
 			name:       "daemon_read_of_directory",
 			msg:        "path is a directory",
 			wantErr:    ErrIsDirectory,
@@ -69,6 +97,12 @@ func TestDaemonFileError_classification(t *testing.T) {
 		{
 			name:       "linux_eisdir",
 			msg:        "read servers/q2/baseq2: is a directory",
+			wantErr:    ErrIsDirectory,
+			wantStatus: http.StatusBadRequest,
+		},
+		{
+			name:       "daemon_tenant_open_of_directory",
+			msg:        `"logs" is a directory: not a regular file: operation not permitted`,
 			wantErr:    ErrIsDirectory,
 			wantStatus: http.StatusBadRequest,
 		},
@@ -118,6 +152,18 @@ func TestDaemonFileError_classification(t *testing.T) {
 			name: "windows_sharing_violation",
 			msg: `openat servers\q2\q2ded.exe: The process cannot access the file ` +
 				`because it is being used by another process.`,
+			wantErr:    ErrFileBusy,
+			wantStatus: http.StatusConflict,
+		},
+		{
+			name:       "daemon_server_directory_held_by_installation",
+			msg:        daemonTextServerDirHeld,
+			wantErr:    ErrFileBusy,
+			wantStatus: http.StatusConflict,
+		},
+		{
+			name:       "daemon_server_directory_held_by_installation_earlier_wording",
+			msg:        daemonTextServerDirHeldEarlier,
 			wantErr:    ErrFileBusy,
 			wantStatus: http.StatusConflict,
 		},
@@ -399,4 +445,22 @@ func TestClassifyFileError(t *testing.T) {
 		assert.Equal(t, "upload task: write servers/q2/big.pak: no space left on device", descErr.Description())
 		assert.Equal(t, "upload task: no space left on device", err.Error())
 	})
+
+	for _, refusal := range daemonRefusalsOfHeldServerDir {
+		t.Run("upload_task_in_server_directory_held_by_installation_is_busy/"+refusal.name, func(t *testing.T) {
+			t.Parallel()
+
+			err := errors.WithMessage(
+				classifyFileError("upload task", errors.New(refusal.text)),
+				"upload task",
+			)
+
+			assert.ErrorIs(t, err, ErrFileBusy)
+
+			var statusErr interface{ HTTPStatus() int }
+			require.ErrorAs(t, err, &statusErr)
+			assert.Equal(t, http.StatusConflict, statusErr.HTTPStatus())
+			assert.Equal(t, "upload task: file is busy", err.Error())
+		})
+	}
 }

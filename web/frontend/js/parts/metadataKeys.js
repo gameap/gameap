@@ -28,7 +28,7 @@ export const metadataKeyGroups = [
             {key: 'docker_capabilities', example: 'NET_RAW,SYS_NICE'},
             {key: 'docker_privileged', example: 'true'},
             {key: 'docker_installation_image', example: 'ghcr.io/parkervcp/installers:alpine'},
-            {key: 'docker_installation_script', example: '#!/bin/ash\nset -e\napk add --no-cache curl'},
+            {key: 'docker_installation_script', example: '#!/bin/ash\nset -e\ncurl -fsSL -o install.sh https://example.com/install.sh\nash install.sh'},
             {key: 'docker_installation_entrypoint', example: 'ash'},
             {key: 'docker_installation_user', example: 'root'},
         ],

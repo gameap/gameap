@@ -201,6 +201,23 @@ func (c *fileManagerContainer) UploadSessionService() *upload.Service   { return
 func setupFileManagerConfinementTest(t *testing.T) (*securityTestEnv, *recordingGateway) {
 	t.Helper()
 
+	gateway := &recordingGateway{}
+
+	return setupFileManagerTest(t, gateway), gateway
+}
+
+// fileManagerGateway stands in for the daemon behind the file services.
+type fileManagerGateway interface {
+	daemon.FileGateway
+	daemon.ArchiveGateway
+}
+
+// setupFileManagerTest builds the router with real file services that talk to
+// gateway, for the file manager of a server that shares its node with a
+// neighbour.
+func setupFileManagerTest(t *testing.T, gateway fileManagerGateway) *securityTestEnv {
+	t.Helper()
+
 	c, err := testcontainer.LoadInmemoryContainer()
 	require.NoError(t, err)
 
@@ -221,7 +238,6 @@ func setupFileManagerConfinementTest(t *testing.T) (*securityTestEnv, *recording
 	// in-memory container leaves at zero.
 	c.Config().Files.Upload.ChunkSize = uploadChunkSize
 
-	gateway := &recordingGateway{}
 	storage := files.NewInMemoryFileManager()
 
 	daemonFiles := daemon.NewFileService(gateway, connectedNode{}, nil, storage, transfers.NewRegistry(), nil)
@@ -248,7 +264,7 @@ func setupFileManagerConfinementTest(t *testing.T) (*securityTestEnv, *recording
 		fixtures:  fixtures,
 		router:    api.CreateRouter(wrapped),
 		ctx:       ctx,
-	}, gateway
+	}
 }
 
 func jsonPost(target, body string) *http.Request {

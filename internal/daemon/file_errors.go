@@ -22,6 +22,7 @@ var (
 	ErrPermissionDenied  error = &fileStatusError{"permission denied", http.StatusForbidden}
 	ErrIsDirectory       error = &fileStatusError{"path is a directory", http.StatusBadRequest}
 	ErrNotDirectory      error = &fileStatusError{"path is not a directory", http.StatusBadRequest}
+	ErrNotRegularFile    error = &fileStatusError{"not a regular file", http.StatusBadRequest}
 	ErrFileExists        error = &fileStatusError{"file already exists", http.StatusConflict}
 	ErrDirectoryNotEmpty error = &fileStatusError{"directory is not empty", http.StatusConflict}
 	ErrFileBusy          error = &fileStatusError{"file is busy", http.StatusConflict}
@@ -92,11 +93,32 @@ var fileErrorPatterns = []struct {
 	{"directory is not empty", ErrDirectoryNotEmpty},
 	{"text file busy", ErrFileBusy},
 	{"being used by another process", ErrFileBusy},
+	{serverDirHeld, ErrFileBusy},
 	{"file too large", ErrFileTooLarge},
 	{"no space left on device", ErrNoSpaceLeft},
 	{"not enough space on the disk", ErrNoSpaceLeft},
 	{"disk quota exceeded", ErrNoSpaceLeft},
 }
+
+// serverDirHeld is in the refusal the daemon answers every file manager
+// request into a game server directory with while a container installation
+// holds it, reads included: "<dir>: the game server directory is being
+// installed, try again once the installation is over" (ErrServerDirHeld in the
+// daemon's internal/app/fsutil).
+const serverDirHeld = "is being installed"
+
+// isServerDirHeld tells whether msg is that refusal.
+func isServerDirHeld(msg string) bool {
+	return strings.Contains(strings.ToLower(msg), serverDirHeld)
+}
+
+// hashNotRegularFile is the daemon's whole text for a file of a hash that is a
+// symbolic link, a FIFO, a socket or a device. It names no path, and the hash
+// passes it on as ErrNotRegularFile. Only a hash gets it, so it is matched
+// whole there and kept out of fileErrorPatterns: a FIFO the daemon refuses to
+// open for a tenant, `"<name>" is a FIFO: not a regular file: operation not
+// permitted`, stays a permission failure for every request.
+const hashNotRegularFile = "not a regular file"
 
 // workDirUnavailableMarker is what the daemon prefixes when its own work
 // directory cannot be opened. That is a node misconfiguration, not a client
