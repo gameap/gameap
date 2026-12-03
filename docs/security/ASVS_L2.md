@@ -1202,13 +1202,13 @@ counts reconciled with the rows above on 2026-05-18 — no status change).
 | 2.6.x | Lookup secrets (one-time codes) | ✅ Met | 10 single-use recovery codes, bcrypt-hashed, plaintext shown once (`pkg/twofactor/recovery.go`; **C-9 resolved**). Test: `pkg/twofactor/twofactor_test.go`. |
 | 2.7.x | Out-of-band authenticators | ❌ Not met | No push/SMS/email OOB. Optional — TOTP (2.8.x) satisfies the MFA requirement; OOB not planned. |
 | 2.8.x | OTP / TOTP | ✅ Met | RFC-6238 TOTP, AES-256-GCM secret at rest, replay-locked last-used step, per-challenge 5-attempt budget (`pkg/twofactor/totp.go`, `internal/api/auth/twofactorverify/handler.go`; **C-9 resolved**). Tests: `pkg/twofactor/twofactor_test.go`, `auth_twofactor_security_test.go`. |
-| 2.9.1 | Cryptographic key material protected | ✅ Met | PASETO key validated (`pkg/auth/paseto.go:18-39`). |
+| 2.9.1 | Cryptographic key material protected | ✅ Met | PASETO key validated: keys shorter than 32 bytes are refused instead of padded (`pkg/auth/paseto.go`, `pkg/auth/secret_key.go`). |
 | 2.9.2 | Verifiers stored one-way | ✅ Met | bcrypt for passwords + 2FA recovery codes; SHA-256 + constant-time for PAT, daemon HTTP token and (since **C-5 resolved**) the gRPC `gdaemon_api_key`; TOTP secret AES-256-GCM-encrypted at rest. Tests: `TestRouterSecurity_API2_PATSecretMustBeOpaque`, `TestRouterSecurity_API2_DaemonAPITokenStoredAsHash`. |
 | 2.9.3 | Challenge prevents replay | ✅ Met | PASETO single-use claims + revocation. |
 | 2.10.1 | Service-account secrets ≥ 128 bits | ✅ Met | PAT 48 random bytes (`internal/api/tokens/posttoken/handler.go`); daemon HTTP token 64 chars; setup key 32 chars; PASETO 32-byte key. |
 | 2.10.2 | Service-account secrets encrypted at rest | ✅ Met | HTTP token SHA-256; gRPC `gdaemon_api_key` now SHA-256 at rest with hash-then-`secureCompare` on verify (**C-5 resolved**, `internal/enrollment/service.go:107`, `internal/grpc/interceptors/auth.go:178-188`). KDF best-practice gap tracked as **C-6**. |
 | 2.10.3 | No hardcoded passwords in source | ✅ Met | `grep -rn "password = \"" pkg/ internal/` returns no matches outside tests. |
-| 2.10.4 | No default secrets in shipped configuration | ✅ Met | `AUTH_SECRET` required at boot (`config.go:51` — `required,notEmpty`). |
+| 2.10.4 | No default secrets in shipped configuration | ✅ Met | `AUTH_SECRET` required at boot (`config.go` — `required,notEmpty`); the panel refuses to start when it is shorter than 32 bytes or a published example value (`internal/application/secrets.go`, GHSA-9r8c-wcm8-xjw9). `docker-compose.yml` has no fallback secrets and stops without `.env`. A placeholder `ENCRYPTION_KEY` is logged as an error at startup. |
 
 **V2 score: 67%** (21 Met / 5 Partial / 8 Not met / 10 N/A; L2
 denominator 34). Up from 51% — 2FA (C-9), single-use setup key (C-7),

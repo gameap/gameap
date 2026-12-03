@@ -13,11 +13,51 @@ The simplest way to get started with GameAP is using Docker Compose:
 git clone https://github.com/gameap/gameap.git
 cd gameap
 
+# Generate the secrets. docker-compose refuses to start without them.
+cat > .env <<EOF
+ENCRYPTION_KEY=base64:$(openssl rand -base64 32)
+AUTH_SECRET=base64:$(openssl rand -base64 32)
+EOF
+
 # Start GameAP with PostgreSQL and Redis
 docker-compose up -d
 
 # Access GameAP at http://localhost:8025
 ```
+
+Keep the `.env` file. `AUTH_SECRET` is the key of every session token: anyone who
+knows it can sign in as any user, administrators included, so it must be random
+and private. `ENCRYPTION_KEY` encrypts two-factor secrets, node passwords and
+plugin secrets in the database: if it changes, the values already stored cannot
+be decrypted any more.
+
+GameAP refuses to start when `AUTH_SECRET` is shorter than 32 bytes or is one of
+the example values from this guide (such as `change-me-in-production`).
+
+### Upgrading a Deployment That Used the Default Secrets
+
+Before this check existed, `docker-compose.yml` fell back to
+`change-me-in-production` for both secrets when no `.env` file was present. If
+your panel ran that way, treat it as compromised: anyone who could reach it
+could forge an administrator session. Review the users, servers and start
+commands, and the nodes connected to the panel.
+
+Then create `.env`:
+
+```bash
+cat > .env <<EOF
+# Keep the old value: the data already in the database is encrypted with it.
+ENCRYPTION_KEY=change-me-in-production
+AUTH_SECRET=base64:$(openssl rand -base64 32)
+EOF
+```
+
+- `AUTH_SECRET` must get a new random value. Every user is signed out.
+- `ENCRYPTION_KEY` keeps its old value for now, and the panel logs an error about
+  it on every start. If you replace it, users with two-factor authentication
+  cannot sign in until it is reset for them, and node passwords and plugin
+  secrets have to be entered again. If nobody uses two-factor authentication
+  and no such passwords or secrets are stored, give it a new random value too.
 
 ## Docker Compose Configurations
 
@@ -37,8 +77,8 @@ docker-compose up -d
 - Redis 7
 
 **Environment Variables:**
-- `ENCRYPTION_KEY` - Encryption key for sensitive data (change in production!)
-- `AUTH_SECRET` - Secret for JWT/PASETO tokens (change in production!)
+- `ENCRYPTION_KEY` - **Required** - Encryption key for sensitive data (random, 32 bytes)
+- `AUTH_SECRET` - **Required** - Secret for JWT/PASETO tokens (random, at least 32 bytes)
 - `POSTGRES_PASSWORD` - PostgreSQL password (default: gameap)
 - `LOGGER_LEVEL` - Log level: debug, info, error (default: info)
 
@@ -79,8 +119,8 @@ services:
       HTTP_PORT: 8025
       DATABASE_DRIVER: mysql
       DATABASE_URL: gameap:gameap@tcp(mysql:3306)/gameap?parseTime=true
-      ENCRYPTION_KEY: ${ENCRYPTION_KEY:-change-me-in-production}
-      AUTH_SECRET: ${AUTH_SECRET:-change-me-in-production}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:?set ENCRYPTION_KEY in .env, see DOCKER.md}
+      AUTH_SECRET: ${AUTH_SECRET:?set AUTH_SECRET in .env, see DOCKER.md}
       CACHE_DRIVER: redis
       CACHE_REDIS_ADDR: redis:6379
       FILES_DRIVER: local
@@ -214,8 +254,8 @@ services:
       HTTP_PORT: 8025
       DATABASE_DRIVER: sqlite
       DATABASE_URL: file:/var/lib/gameap/db.sqlite?_busy_timeout=5000&_journal_mode=WAL&cache=shared
-      ENCRYPTION_KEY: ${ENCRYPTION_KEY:-change-me-in-production}
-      AUTH_SECRET: ${AUTH_SECRET:-change-me-in-production}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:?set ENCRYPTION_KEY in .env, see DOCKER.md}
+      AUTH_SECRET: ${AUTH_SECRET:?set AUTH_SECRET in .env, see DOCKER.md}
       CACHE_DRIVER: memory
       FILES_DRIVER: local
       FILES_LOCAL_BASE_PATH: /var/lib/gameap/files
@@ -252,13 +292,18 @@ docker pull gameap/gameap:latest
 # Or pull a specific version
 docker pull gameap/gameap:v1.0.0
 
+# Generate the secrets once and keep them
+cat > gameap.env <<EOF
+ENCRYPTION_KEY=base64:$(openssl rand -base64 32)
+AUTH_SECRET=base64:$(openssl rand -base64 32)
+EOF
+
 # Run with minimal configuration
 docker run -d \
   -p 8025:8025 \
   -e DATABASE_DRIVER=sqlite \
-  -e DATABASE_URL=file:/var/lib/gameap/db.sqlite?_busy_timeout=5000&_journal_mode=WAL&cache=shared \
-  -e ENCRYPTION_KEY=your-secret-key \
-  -e AUTH_SECRET=your-auth-secret \
+  -e "DATABASE_URL=file:/var/lib/gameap/db.sqlite?_busy_timeout=5000&_journal_mode=WAL&cache=shared" \
+  --env-file gameap.env \
   -v gameap-data:/var/lib/gameap \
   gameap/gameap:latest
 ```
@@ -313,8 +358,8 @@ All configuration is done via environment variables:
   - SQLite: `file:/path/to/db.sqlite?_busy_timeout=5000&_journal_mode=WAL&cache=shared` (parameters recommended for concurrent access)
 
 #### Security
-- `ENCRYPTION_KEY` - **Required** - Key for encrypting sensitive data
-- `AUTH_SECRET` - **Required** - Secret for JWT/PASETO tokens
+- `ENCRYPTION_KEY` - **Required** - Key for encrypting sensitive data. Use 32 random bytes; changing it later makes the encrypted data unreadable
+- `AUTH_SECRET` - **Required** - Secret for JWT/PASETO tokens. At least 32 bytes; example values are refused at startup
 - `AUTH_SERVICE` - Authentication service (default: `paseto`)
 
 #### Cache Configuration
@@ -340,9 +385,10 @@ All configuration is done via environment variables:
 Create a `.env` file in the same directory as your `docker-compose.yml`:
 
 ```bash
-# Security (CHANGE THESE IN PRODUCTION!)
-ENCRYPTION_KEY=your-random-32-char-encryption-key-here
-AUTH_SECRET=your-random-32-char-auth-secret-here
+# Security: generate each value with
+#   echo "base64:$(openssl rand -base64 32)"
+ENCRYPTION_KEY=
+AUTH_SECRET=
 
 # Database
 POSTGRES_PASSWORD=secure-database-password
@@ -360,7 +406,7 @@ LOGGER_LEVEL=info
 
 ### Security Checklist
 
-- [ ] Change `ENCRYPTION_KEY` and `AUTH_SECRET` to strong random values
+- [ ] Set `ENCRYPTION_KEY` and `AUTH_SECRET` to random values (`openssl rand -base64 32`) and keep them private
 - [ ] Use strong database passwords
 - [ ] Use HTTPS/TLS with a reverse proxy (nginx, Traefik, Caddy)
 - [ ] Keep Docker images updated
@@ -466,7 +512,7 @@ docker logs gameap
 Common issues:
 - Database connection errors: Verify `DATABASE_URL` and ensure database container is healthy
 - Port conflicts: Ensure port 8025 is not already in use
-- Missing secrets: Set `ENCRYPTION_KEY` and `AUTH_SECRET`
+- Missing or weak secrets: `docker-compose` stops with `set AUTH_SECRET in .env`, or the panel logs `Refusing to start: AUTH_SECRET is not safe to use`. Generate the values as shown in [Quick Start](#quick-start)
 
 ### Database connection errors
 

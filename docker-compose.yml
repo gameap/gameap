@@ -16,8 +16,8 @@ services:
       HTTP_PORT: 8025
       DATABASE_DRIVER: postgres
       DATABASE_URL: postgres://gameap:gameap@postgres:5432/gameap?sslmode=disable
-      ENCRYPTION_KEY: ${ENCRYPTION_KEY:-change-me-in-production}
-      AUTH_SECRET: ${AUTH_SECRET:-change-me-in-production}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:?set ENCRYPTION_KEY in .env, see DOCKER.md}
+      AUTH_SECRET: ${AUTH_SECRET:?set AUTH_SECRET in .env, see DOCKER.md}
       CACHE_DRIVER: redis
       CACHE_REDIS_ADDR: redis:6379
       FILES_DRIVER: local

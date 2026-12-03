@@ -29,6 +29,8 @@ import (
 // errStubIssuedAt is a stand-in for an unreadable `iat` claim.
 var errStubIssuedAt = errors.New("iat unreadable")
 
+const testPASETOSecret = "0123456789abcdef0123456789abcdef"
+
 // stubClaims is a minimal auth.Claims whose GetIssuedAt result is fully
 // controllable, so the fail-open branches (absent / unreadable iat) — which a
 // real token that always carries an iat cannot exercise — can be reached.
@@ -214,7 +216,7 @@ func TestAuthMiddleware_PasswordChange_InvalidatesPASETOSessionTokens(t *testing
 			user.SetPasswordChangedAt(tt.passwordChangedAt)
 			require.NoError(t, userRepo.Save(context.Background(), user))
 
-			pasetoSvc, err := auth.NewPASETOService([]byte(testJWTSecret))
+			pasetoSvc, err := auth.NewPASETOService([]byte(testPASETOSecret))
 			require.NoError(t, err)
 
 			token, err := pasetoSvc.GenerateTokenForUser(user, time.Hour)
