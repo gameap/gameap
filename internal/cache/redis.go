@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 
@@ -166,11 +167,7 @@ func (r *Redis) Clear(ctx context.Context) error {
 // DeletePattern removes all keys matching a pattern.
 func (r *Redis) DeletePattern(ctx context.Context, pattern string) error {
 	iter := r.client.Scan(ctx, 0, redisKeyPrefix+pattern, 0).Iterator()
-	var keys []string
-
-	for iter.Next(ctx) {
-		keys = append(keys, iter.Val())
-	}
+	keys := slices.Collect(iter.Vals(ctx))
 
 	if err := iter.Err(); err != nil {
 		return fmt.Errorf("redis scan error: %w", err)

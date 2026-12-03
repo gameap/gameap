@@ -30,6 +30,6 @@
   "devDependencies": {
     "@gameap/ui": "file:../gameap-ui",
     "@vitejs/plugin-vue": "^6.0.8",
-    "vite": "^7.3.6"
+    "vite": "^7.3.8"
   }
 }
