@@ -101,6 +101,20 @@ func TestHandler_ServeHTTP_daemonErrorsThroughRealFileService(t *testing.T) {
 			wantError:      "failed to get file info: permission denied",
 		},
 		{
+			name: "server_directory_held_by_installation_is_409",
+			daemonError: "servers/test1: the game server directory is being installed, " +
+				"try again once the installation is over",
+			expectedStatus: http.StatusConflict,
+			wantError:      "failed to get file info: file is busy",
+		},
+		{
+			name: "earlier_wording_of_held_server_directory_is_409",
+			daemonError: "servers/test1: the game server directory is being installed, " +
+				"its files cannot be changed until the installation is over",
+			expectedStatus: http.StatusConflict,
+			wantError:      "failed to get file info: file is busy",
+		},
+		{
 			name:           "unknown_daemon_text_is_500",
 			daemonError:    "daemon exploded",
 			expectedStatus: http.StatusInternalServerError,

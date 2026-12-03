@@ -106,22 +106,38 @@
       - Games
     summary: Import Pelican egg
     description: |
-      Imports a Pelican/Pterodactyl egg configuration file and creates a Game and GameMod entry.
+      Imports a Pelican/Pterodactyl egg configuration file and creates or updates a Game and its
+      "Default" GameMod.
 
       The egg file (JSON or YAML) should be sent as the request body. The format is auto-detected
       based on content: JSON starts with `{`, otherwise YAML is assumed.
 
       The importer will:
-      - Create a new Game with a generated code based on the egg name
-      - Create a "Default" GameMod with startup command and variables
+      - Create a Game with a code generated from the egg name (or the `code` parameter), or update the
+        Game that has that code
+      - Create or update the "Default" GameMod of the Game with startup command and variables
       - Store full Pelican egg data in metadata for future compatibility
 
       **Supported formats**:
       - JSON: Legacy Pterodactyl format (PTDL_v2) and Pelican format (PLCN_v3)
       - YAML: Pelican PLCN_v3 format
 
-      **Note**: Installation scripts and Docker configuration from the egg are stored in metadata
-      but not currently executed by GameAP Daemon.
+      **Installation**: the "Default" GameMod gets the egg's Docker image and installation script in its
+      metadata (`docker_image`, `docker_installation_image`, `docker_installation_script`,
+      `docker_installation_entrypoint`). GameAP Daemon uses them on a node where it runs game servers
+      with the `docker` or `podman` process manager: it installs the server by running the script in a
+      container of the installation image, with the server directory mounted at `/mnt/server`, and runs
+      the game server in a container of `docker_image`. Other process managers do not run the script.
+
+      Egg installation scripts install packages, so the importer sets `docker_installation_user` to
+      `root` in a GameMod it creates, and in an existing one that has no such key while neither it nor
+      its Game carries `pelican_egg`, the mark of an earlier import. Any other GameMod keeps its value,
+      or its lack of one, so importing an egg again keeps what an administrator set or removed. Without
+      the key, or with an empty value, the daemon installs as the game server user (older daemons: as
+      the image's default user), unless a server variable, the Game metadata or the daemon's own
+      configuration names a user. On Linux and macOS, it runs an installation as root, or as a user
+      given by name rather than by uid:gid, only where the work directory and every directory above the
+      server directory belong to root and are writable by no one else, and refuses it otherwise.
     operationId: importPelicanEgg
     parameters:
       - $ref: '../parameters/QueryGameName.yaml'

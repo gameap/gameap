@@ -56,6 +56,12 @@ GameAP supports the following databases:
 The fastest way to get started with GameAP is using Docker:
 
 ```bash
+# Generate the secrets once and keep them
+cat > .env <<EOF
+ENCRYPTION_KEY=base64:$(openssl rand -base64 32)
+AUTH_SECRET=base64:$(openssl rand -base64 32)
+EOF
+
 # Using Docker Compose (recommended)
 docker-compose up -d
 
@@ -63,9 +69,8 @@ docker-compose up -d
 docker pull gameap/gameap:latest
 docker run -d -p 8025:8025 \
   -e DATABASE_DRIVER=sqlite \
-  -e DATABASE_URL=file:/db.sqlite?_busy_timeout=5000&_journal_mode=WAL&cache=shared \
-  -e ENCRYPTION_KEY=your-secret-key \
-  -e AUTH_SECRET=your-auth-secret \
+  -e "DATABASE_URL=file:/db.sqlite?_busy_timeout=5000&_journal_mode=WAL&cache=shared" \
+  --env-file .env \
   gameap/gameap:latest
 ```
 
@@ -283,8 +288,8 @@ state, useful for monitoring dashboards and the `gameapctl` polling logic:
 
 ### Security Configuration
 
-- `ENCRYPTION_KEY` - Encryption key for sensitive data
-- `AUTH_SECRET` - Secret key for PASETO/JWT token generation (if not set, uses `ENCRYPTION_KEY`)
+- `ENCRYPTION_KEY` - Encryption key for sensitive data (two-factor secrets, node passwords, plugin secrets). Use 32 random bytes; changing it later makes the stored values unreadable
+- `AUTH_SECRET` - **Required.** Secret key for PASETO/JWT token generation. Anyone who knows it can sign in as any user, so it must be random and at least 32 bytes long (after decoding a `base64:` prefix). The panel refuses to start with a shorter value or with an example value such as `change-me-in-production`. Generate one with `echo "base64:$(openssl rand -base64 32)"`
 - `AUTH_SERVICE` - Authentication service type (default: `paseto`)
 - `AUTH_ALLOW_WEAK_PASSWORDS` - When `true`, disables the embedded common-password blocklist check used at registration / password change (OWASP ASVS §2.1.7). Default: `false`. Enabling this logs a startup warning; length checks (min 12 / max 128) still apply.
 - `AUTH_SSO_TICKET_TTL` - Lifetime of a single-use SSO login ticket minted for another user, exchanged by external systems (a billing panel) for a logged-in customer session. Hard-capped at `120s` by the issuing handler. Default: `60s`. Behind a load balancer this requires a shared `CACHE_DRIVER` (`redis`/`postgres`): the ticket is minted on one instance and redeemed by the browser on another, so the `memory` driver cannot see it.
@@ -634,9 +639,10 @@ HTTPS_PORT=443
 DATABASE_DRIVER=mysql
 DATABASE_URL=gameap:password@tcp(localhost:3306)/gameap?parseTime=true
 
-# Security
-ENCRYPTION_KEY=your-secure-encryption-key-here
-AUTH_SECRET=your-secure-auth-secret-here
+# Security: generate each value with
+#   echo "base64:$(openssl rand -base64 32)"
+ENCRYPTION_KEY=
+AUTH_SECRET=
 AUTH_SERVICE=paseto
 
 # Cache

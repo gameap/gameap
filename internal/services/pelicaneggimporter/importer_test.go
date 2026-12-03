@@ -2,6 +2,7 @@ package pelicaneggimporter
 
 import (
 	"context"
+	"maps"
 	"testing"
 
 	"github.com/gameap/gameap/internal/domain"
@@ -121,6 +122,8 @@ func TestImporter_Import(t *testing.T) {
 				dockerEntrypoint, ok := result.GameMod.Metadata["docker_installation_entrypoint"].(string)
 				require.True(t, ok)
 				assert.Equal(t, "bash", dockerEntrypoint)
+
+				assert.Equal(t, "root", result.GameMod.Metadata["docker_installation_user"])
 
 				games, err := gameRepo.FindAll(context.Background(), nil, nil)
 				require.NoError(t, err)
@@ -298,6 +301,190 @@ func TestImporter_Import(t *testing.T) {
 				mod := gameMods[0]
 				assert.Equal(t, "./new_server", lo.FromPtr(mod.StartCmdLinux))
 				assert.Equal(t, "keep_me", mod.Metadata["existing_field"])
+				assert.Equal(t, "root", mod.Metadata["docker_installation_user"],
+					"a game mod no egg was imported into gets root, as one the import creates")
+			},
+		},
+		{
+			name: "reimport_keeps_installation_user_set_by_admin",
+			egg: &gamesimport.PelicanEgg{
+				Name:    "Test Game",
+				Startup: "./server",
+				Scripts: gamesimport.PelicanEggScripts{
+					Installation: gamesimport.PelicanEggInstallationScript{
+						Script:     "#!/bin/bash\necho new",
+						Container:  "ghcr.io/parkervcp/installers:debian",
+						Entrypoint: "bash",
+					},
+				},
+				Raw: map[string]any{
+					"name":    "Test Game",
+					"startup": "./server",
+				},
+			},
+			setupGame: func(_ *inmemory.GameRepository) {},
+			setupGameMod: func(repo *inmemory.GameModRepository) {
+				_ = repo.Save(context.Background(), &domain.GameMod{
+					GameCode:      "test_game",
+					Name:          "Default",
+					StartCmdLinux: new("./server"),
+					Metadata: domain.Metadata{
+						"docker_installation_script": "#!/bin/bash\necho old",
+						"docker_installation_user":   "1000:1000",
+					},
+				})
+			},
+			wantErr: false,
+			validate: func(t *testing.T, _ *inmemory.GameRepository, gameModRepo *inmemory.GameModRepository, result *ImportResult) {
+				t.Helper()
+
+				require.NotNil(t, result)
+				require.NotNil(t, result.GameMod)
+				assert.Equal(t, "1000:1000", result.GameMod.Metadata["docker_installation_user"])
+
+				gameMods, err := gameModRepo.Find(context.Background(), &filters.FindGameMod{
+					Names:     []string{"Default"},
+					GameCodes: []string{"test_game"},
+				}, nil, nil)
+				require.NoError(t, err)
+				require.Len(t, gameMods, 1)
+
+				mod := gameMods[0]
+				assert.Equal(t, "1000:1000", mod.Metadata["docker_installation_user"])
+				assert.Equal(t, "#!/bin/bash\necho new", mod.Metadata["docker_installation_script"])
+				assert.Equal(t, "ghcr.io/parkervcp/installers:debian", mod.Metadata["docker_installation_image"])
+			},
+		},
+		{
+			name: "reimport_keeps_installation_user_removed_by_admin",
+			egg: &gamesimport.PelicanEgg{
+				Name:    "Test Game",
+				Startup: "./server",
+				Scripts: gamesimport.PelicanEggScripts{
+					Installation: gamesimport.PelicanEggInstallationScript{
+						Script:     "#!/bin/bash\necho new",
+						Container:  "ghcr.io/parkervcp/installers:debian",
+						Entrypoint: "bash",
+					},
+				},
+				Raw: map[string]any{
+					"name":    "Test Game",
+					"startup": "./server",
+				},
+			},
+			setupGame: func(_ *inmemory.GameRepository) {},
+			setupGameMod: func(repo *inmemory.GameModRepository) {
+				_ = repo.Save(context.Background(), &domain.GameMod{
+					GameCode:      "test_game",
+					Name:          "Default",
+					StartCmdLinux: new("./server"),
+					Metadata: domain.Metadata{
+						"docker_installation_script": "#!/bin/bash\necho old",
+						"docker_installation_image":  "ghcr.io/parkervcp/installers:debian",
+						"pelican_egg": map[string]any{
+							"name":    "Test Game",
+							"startup": "./server",
+						},
+					},
+				})
+			},
+			wantErr: false,
+			validate: func(t *testing.T, _ *inmemory.GameRepository, gameModRepo *inmemory.GameModRepository, result *ImportResult) {
+				t.Helper()
+
+				require.NotNil(t, result)
+				require.NotNil(t, result.GameMod)
+				assert.NotContains(t, result.GameMod.Metadata, "docker_installation_user")
+
+				gameMods, err := gameModRepo.Find(context.Background(), &filters.FindGameMod{
+					Names:     []string{"Default"},
+					GameCodes: []string{"test_game"},
+				}, nil, nil)
+				require.NoError(t, err)
+				require.Len(t, gameMods, 1)
+
+				mod := gameMods[0]
+				assert.Equal(t, result.GameMod.ID, mod.ID)
+				assert.NotContains(t, mod.Metadata, "docker_installation_user")
+				assert.Equal(t, "#!/bin/bash\necho new", mod.Metadata["docker_installation_script"])
+				assert.Equal(t, "bash", mod.Metadata["docker_installation_entrypoint"])
+			},
+		},
+		{
+			name: "reimport_keeps_installation_user_removed_when_only_game_has_pelican_egg",
+			egg:  eggWithInstallationScript("Test Game", "#!/bin/bash\necho new"),
+			setupGame: func(repo *inmemory.GameRepository) {
+				_ = repo.Save(context.Background(), &domain.Game{
+					Code:    "test_game",
+					Name:    "Test Game",
+					Engine:  "pelican",
+					Enabled: 1,
+					Metadata: domain.Metadata{
+						"pelican_egg": map[string]any{"name": "Test Game"},
+					},
+				})
+			},
+			setupGameMod: func(repo *inmemory.GameModRepository) {
+				_ = repo.Save(context.Background(), &domain.GameMod{
+					GameCode:      "test_game",
+					Name:          "Default",
+					StartCmdLinux: new("./server"),
+					Metadata: domain.Metadata{
+						"docker_installation_script": "#!/bin/bash\necho old",
+					},
+				})
+			},
+			wantErr: false,
+			validate: func(t *testing.T, _ *inmemory.GameRepository, gameModRepo *inmemory.GameModRepository, result *ImportResult) {
+				t.Helper()
+
+				require.NotNil(t, result)
+				require.NotNil(t, result.GameMod)
+				assert.NotContains(t, result.GameMod.Metadata, "docker_installation_user")
+
+				gameMods, err := gameModRepo.Find(context.Background(), &filters.FindGameMod{
+					Names:     []string{"Default"},
+					GameCodes: []string{"test_game"},
+				}, nil, nil)
+				require.NoError(t, err)
+				require.Len(t, gameMods, 1)
+
+				mod := gameMods[0]
+				assert.Equal(t, result.GameMod.ID, mod.ID)
+				assert.NotContains(t, mod.Metadata, "docker_installation_user",
+					"pelican_egg of the game shows that an egg was imported into its game mod before")
+				assert.Equal(t, "#!/bin/bash\necho new", mod.Metadata["docker_installation_script"])
+				assert.Contains(t, mod.Metadata, "pelican_egg")
+			},
+		},
+		{
+			name: "import_that_creates_game_mod_of_game_from_egg_sets_root",
+			egg:  eggWithInstallationScript("Test Game", "#!/bin/bash\necho new"),
+			setupGame: func(repo *inmemory.GameRepository) {
+				_ = repo.Save(context.Background(), &domain.Game{
+					Code:    "test_game",
+					Name:    "Test Game",
+					Engine:  "pelican",
+					Enabled: 1,
+					Metadata: domain.Metadata{
+						"pelican_egg": map[string]any{"name": "Test Game"},
+					},
+				})
+			},
+			setupGameMod: func(_ *inmemory.GameModRepository) {},
+			wantErr:      false,
+			validate: func(t *testing.T, _ *inmemory.GameRepository, gameModRepo *inmemory.GameModRepository, result *ImportResult) {
+				t.Helper()
+
+				require.NotNil(t, result)
+				require.NotNil(t, result.GameMod)
+
+				gameMods, err := gameModRepo.FindAll(context.Background(), nil, nil)
+				require.NoError(t, err)
+				require.Len(t, gameMods, 1)
+				assert.Equal(t, result.GameMod.ID, gameMods[0].ID)
+				assert.Equal(t, "root", gameMods[0].Metadata["docker_installation_user"],
+					"a game mod the import creates holds no choice of an administrator to keep")
 			},
 		},
 		{
@@ -614,6 +801,215 @@ func TestImporter_Import_WithOptions(t *testing.T) {
 					tt.validate(t, gameRepo, gameModRepo, result)
 				}
 			}
+		})
+	}
+}
+
+func eggWithInstallationScript(name, script string) *gamesimport.PelicanEgg {
+	return &gamesimport.PelicanEgg{
+		Name:    name,
+		Startup: "./server",
+		Scripts: gamesimport.PelicanEggScripts{
+			Installation: gamesimport.PelicanEggInstallationScript{
+				Script:     script,
+				Container:  "ghcr.io/parkervcp/installers:debian",
+				Entrypoint: "bash",
+			},
+		},
+		Raw: map[string]any{
+			"name":    name,
+			"startup": "./server",
+		},
+	}
+}
+
+// TestImporter_Import_ReimportAfterAdminEdit imports an egg, changes the
+// installation user of the game mod it created and imports the egg again for
+// its new installation script. The change replaces the whole metadata map, as
+// saving the game mod form does.
+func TestImporter_Import_ReimportAfterAdminEdit(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		edit      func(metadata domain.Metadata)
+		wantFound bool
+		wantUser  any
+	}{
+		{
+			name:      "removed_key_stays_removed",
+			edit:      func(metadata domain.Metadata) { delete(metadata, "docker_installation_user") },
+			wantFound: false,
+		},
+		{
+			name: "removed_key_stays_removed_without_pelican_egg_of_game_mod",
+			edit: func(metadata domain.Metadata) {
+				delete(metadata, "docker_installation_user")
+				delete(metadata, "pelican_egg")
+			},
+			wantFound: false,
+		},
+		{
+			name:      "empty_value_is_kept",
+			edit:      func(metadata domain.Metadata) { metadata["docker_installation_user"] = "" },
+			wantFound: true,
+			wantUser:  "",
+		},
+		{
+			name:      "uid_and_gid_are_kept",
+			edit:      func(metadata domain.Metadata) { metadata["docker_installation_user"] = "1000:1000" },
+			wantFound: true,
+			wantUser:  "1000:1000",
+		},
+		{
+			name:      "root_from_the_first_import_is_kept",
+			edit:      func(domain.Metadata) {},
+			wantFound: true,
+			wantUser:  "root",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			// ARRANGE
+			ctx := t.Context()
+			gameModRepo := inmemory.NewGameModRepository()
+			importer := NewImporter(
+				inmemory.NewGameRepository(),
+				gameModRepo,
+				services.NewNilTransactionManager(),
+			)
+
+			first, err := importer.Import(ctx, eggWithInstallationScript("Test Game", "#!/bin/bash\necho v1"), nil)
+			require.NoError(t, err)
+			require.NotNil(t, first.GameMod)
+			require.Equal(t, "root", first.GameMod.Metadata["docker_installation_user"],
+				"the import that creates the game mod sets root")
+
+			byID := &filters.FindGameMod{IDs: []uint{first.GameMod.ID}}
+
+			mods, err := gameModRepo.Find(ctx, byID, nil, nil)
+			require.NoError(t, err)
+			require.Len(t, mods, 1)
+
+			edited := mods[0]
+			edited.Metadata = maps.Clone(edited.Metadata)
+			tt.edit(edited.Metadata)
+			require.NoError(t, gameModRepo.Save(ctx, &edited))
+
+			// ACT
+			second, err := importer.Import(ctx, eggWithInstallationScript("Test Game", "#!/bin/bash\necho v2"), nil)
+
+			// ASSERT
+			require.NoError(t, err)
+			require.NotNil(t, second.GameMod)
+			assert.Equal(t, first.GameMod.ID, second.GameMod.ID, "the egg must be imported into the same game mod")
+
+			mods, err = gameModRepo.Find(ctx, byID, nil, nil)
+			require.NoError(t, err)
+			require.Len(t, mods, 1)
+
+			assert.Equal(t, "#!/bin/bash\necho v2", mods[0].Metadata["docker_installation_script"])
+
+			user, found := mods[0].Metadata["docker_installation_user"]
+			assert.Equal(t, tt.wantFound, found, "is docker_installation_user present after the re-import")
+			assert.Equal(t, tt.wantUser, user)
+		})
+	}
+}
+
+// TestImporter_Import_IntoGameCatalogue imports an egg into a "Default" game
+// mod of the bundled game catalogue, which names no installation user and
+// carries no pelican_egg, through the code generated from the egg name and
+// through the code override of the import form. The first import sets root,
+// as for a game mod the import creates; the administrator then removes the
+// key, and importing the egg again keeps it removed.
+func TestImporter_Import_IntoGameCatalogue(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		eggName  string
+		opts     *gamesimport.Options
+		gameCode string
+	}{
+		{
+			name:     "code_generated_from_egg_name",
+			eggName:  "FiveM",
+			gameCode: "fivem",
+		},
+		{
+			name:     "code_override",
+			eggName:  "Valheim Plus",
+			opts:     &gamesimport.Options{Code: new("valheim")},
+			gameCode: "valheim",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			// ARRANGE
+			ctx := t.Context()
+			gameRepo := inmemory.NewGameRepository()
+			gameModRepo := inmemory.NewGameModRepository()
+			tm := services.NewNilTransactionManager()
+
+			require.NoError(t, services.NewGameUpgradeService(
+				services.NewFallbackGlobalAPIService(), gameRepo, gameModRepo, tm,
+			).UpgradeGames(ctx))
+
+			defaultMod := &filters.FindGameMod{Names: []string{"Default"}, GameCodes: []string{tt.gameCode}}
+
+			catalogueMods, err := gameModRepo.Find(ctx, defaultMod, nil, nil)
+			require.NoError(t, err)
+			require.Len(t, catalogueMods, 1, "the game catalogue must hold a Default game mod of %s", tt.gameCode)
+			require.NotContains(t, catalogueMods[0].Metadata, "docker_installation_user")
+			require.NotContains(t, catalogueMods[0].Metadata, "pelican_egg")
+
+			catalogueGames, err := gameRepo.Find(ctx, filters.FindGameByCodes(tt.gameCode), nil, nil)
+			require.NoError(t, err)
+			require.Len(t, catalogueGames, 1)
+			require.NotContains(t, catalogueGames[0].Metadata, "pelican_egg")
+
+			importer := NewImporter(gameRepo, gameModRepo, tm)
+
+			first, err := importer.Import(ctx, eggWithInstallationScript(tt.eggName, "#!/bin/bash\necho v1"), tt.opts)
+			require.NoError(t, err)
+			require.NotNil(t, first.GameMod)
+			require.Equal(t, tt.gameCode, first.Game.Code)
+			require.Equal(t, catalogueMods[0].ID, first.GameMod.ID,
+				"the egg must be imported into the game mod of the catalogue")
+
+			mods, err := gameModRepo.Find(ctx, defaultMod, nil, nil)
+			require.NoError(t, err)
+			require.Len(t, mods, 1)
+			require.Equal(t, "root", mods[0].Metadata["docker_installation_user"],
+				"the first egg import into a game mod of the catalogue sets root")
+			require.Equal(t, "#!/bin/bash\necho v1", mods[0].Metadata["docker_installation_script"])
+
+			edited := mods[0]
+			edited.Metadata = maps.Clone(edited.Metadata)
+			delete(edited.Metadata, "docker_installation_user")
+			require.NoError(t, gameModRepo.Save(ctx, &edited))
+
+			// ACT
+			second, err := importer.Import(ctx, eggWithInstallationScript(tt.eggName, "#!/bin/bash\necho v2"), tt.opts)
+
+			// ASSERT
+			require.NoError(t, err)
+			require.NotNil(t, second.GameMod)
+			assert.Equal(t, catalogueMods[0].ID, second.GameMod.ID)
+
+			mods, err = gameModRepo.Find(ctx, defaultMod, nil, nil)
+			require.NoError(t, err)
+			require.Len(t, mods, 1)
+			assert.NotContains(t, mods[0].Metadata, "docker_installation_user",
+				"importing the egg again keeps the key the administrator removed")
+			assert.Equal(t, "#!/bin/bash\necho v2", mods[0].Metadata["docker_installation_script"])
 		})
 	}
 }

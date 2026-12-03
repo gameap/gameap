@@ -35,6 +35,7 @@ const (
 	rangeChunkSize         = 4 << 20 // 4MiB
 	transferPrefix         = "transfers/"
 	capabilityFileTransfer = "file_transfer"
+	hashOp                 = "hash"
 	s3PollInterval         = 200 * time.Millisecond
 	initialPartTimeout     = 2 * time.Minute
 )
@@ -900,7 +901,8 @@ func (s *FileService) GetFileInfo(
 // Hash computes checksums of the given files on the daemon node. Paths are
 // absolute panel-side paths; result entries carry daemon-relative paths.
 // Directories are not expanded: they yield per-file errors inside the result
-// while the call itself succeeds.
+// while the call itself succeeds. A per-file error is the kind of failure
+// alone, see hashFailures.
 func (s *FileService) Hash(
 	ctx context.Context,
 	node *domain.Node,
@@ -948,7 +950,61 @@ func (s *FileService) Hash(
 		return nil, errors.New("hash returned no result")
 	}
 
-	return hashResult, nil
+	return s.hashFailures(ctx, nodeID, hashResult)
+}
+
+// hashFailures keeps, of each file of result the daemon could not hash, the
+// kind of failure alone, see FileError: the daemon's own text can name paths
+// on the node, so it goes to the log instead. A hash the daemon refused for
+// every file because the game server directory is being installed fails as a
+// whole with ErrFileBusy, as every other request into that directory does.
+func (s *FileService) hashFailures(
+	ctx context.Context, nodeID uint64, result *proto.HashResult,
+) (*proto.HashResult, error) {
+	hashes := make([]*proto.FileHash, 0, len(result.GetHashes()))
+	failures := make([]string, 0, len(result.GetHashes()))
+	held := 0
+
+	for _, fileHash := range result.GetHashes() {
+		item := &proto.FileHash{Path: fileHash.GetPath(), Hash: fileHash.GetHash(), Size: fileHash.GetSize()}
+
+		if msg := fileHash.GetError(); msg != "" {
+			item.Error = hashFailure(msg).Error()
+			failures = append(failures, fileHash.GetPath()+": "+msg)
+
+			if isServerDirHeld(msg) {
+				held++
+			}
+		}
+
+		hashes = append(hashes, item)
+	}
+
+	if held > 0 && held == len(hashes) {
+		return nil, &FileError{Op: hashOp, Err: ErrFileBusy, Detail: result.GetHashes()[0].GetError()}
+	}
+
+	if len(failures) > 0 {
+		s.logger.WarnContext(ctx, "daemon could not hash files",
+			slog.Uint64("node_id", nodeID), slog.Any("failures", failures))
+	}
+
+	return &proto.HashResult{Algorithm: result.GetAlgorithm(), Hashes: hashes}, nil
+}
+
+// hashFailure is the failure of one file of a hash, see hashNotRegularFile: a
+// FileError of no recognised cause where the panel does not know the daemon's
+// text.
+func hashFailure(msg string) error {
+	if msg == hashNotRegularFile {
+		return &FileError{Op: hashOp, Err: ErrNotRegularFile, Detail: msg}
+	}
+
+	if ferr := daemonFileError(hashOp, msg); ferr != nil {
+		return ferr
+	}
+
+	return &FileError{Op: hashOp, Detail: msg}
 }
 
 func (s *FileService) Chmod(ctx context.Context, node *domain.Node, path string, perm uint32) error {

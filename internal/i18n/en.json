@@ -535,6 +535,11 @@
     "group_panel": "Control panel",
     "group_panel_hint": "The panel reads these keys from the game server metadata.",
     "public_ip": "Public address shown instead of server_ip in the server list and on the server page, the same way for everyone including administrators. Use it when the node sits behind NAT and its internal network address must stay hidden. The address the daemon connects to is unchanged and stays editable on this page.",
+    "group_ports": "Server ports",
+    "group_ports_hint": "The server form reads these keys from the game metadata; the game mod metadata overrides them. Ports already set on a server are not changed.",
+    "default_port": "Server port suggested for a new server. If it is taken, the next free port is used.",
+    "query_port_offset": "Query port = server port + this value. 0 means the server answers queries on the game port.",
+    "rcon_port_offset": "RCON port = server port + this value. 0 means RCON listens on the game port.",
     "group_container": "Containers (Docker / Podman)",
     "group_container_hint": "The daemon resolves these keys in order: server variables, then game mod metadata, then game metadata. Values must be strings.",
     "docker_image": "Image the game server runs in. If the tag is omitted, ':latest' is added. Default: docker.io/gameap/debian.",
@@ -548,7 +553,7 @@
     "docker_installation_image": "Image for the installation step. Works only together with docker_installation_script, otherwise the regular installation is used.",
     "docker_installation_script": "Installation script body. It runs inside the installation container in /mnt/server, where the server directory is mounted.",
     "docker_installation_entrypoint": "Interpreter for the installation script. Detected from the shebang by default, otherwise /bin/sh.",
-    "docker_installation_user": "User the installation runs as. Root by default, so remember to chown the files to the server user at the end of the script."
+    "docker_installation_user": "User the installation runs as. By default, the game server user; for a server without a user, the user the daemon runs as, usually root. Older daemons use the image's default user, root in most images. Set root for a script that installs packages. On Linux and macOS, an installation as root, or as a user given by name rather than by uid:gid, runs only where the work directory and every directory above the server directory belong to root and are writable by no one else."
   },
   "modules": {
     "modules": "Modules",

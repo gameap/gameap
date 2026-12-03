@@ -133,7 +133,14 @@ func (s *Server) ReplaceServerShortcodes(node *Node, command string, extra map[s
 
 	// Build the replacement map for server shortcodes
 	replaceMap := map[string]string{
-		"node_work_path":  node.WorkPath,
+		"node_work_path": node.WorkPath,
+		// The daemon's default tools_path. A daemon with another tools_path
+		// keeps its tools there, and one that runs as root on Linux or macOS
+		// keeps them outside work_path, in <state_path>/tools by default, and
+		// runs <work_path>/tools/<name> as root only where that file and every
+		// directory above it are root's alone. The daemon runs the node's
+		// console scripts as it gets them, so leaving this to it needs daemons
+		// that expand it there and a panel that knows which daemons do.
 		"node_tools_path": node.WorkPath + "/tools",
 		"host":            s.ServerIP,
 		"port":            strconv.Itoa(s.ServerPort),

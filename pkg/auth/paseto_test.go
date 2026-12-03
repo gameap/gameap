@@ -24,16 +24,28 @@ func TestNewPASETOService(t *testing.T) {
 			secretKey: []byte("12345678901234567890123456789012"),
 		},
 		{
-			name:      "short_key_padded",
+			name:      "short_key_rejected",
 			secretKey: []byte("shortkey"),
+			wantError: "secret is too short",
+		},
+		{
+			name:      "31_bytes_key_rejected",
+			secretKey: []byte("1234567890123456789012345678901"),
+			wantError: "31 bytes, at least 32 required",
 		},
 		{
 			name:      "long_key_trimmed",
 			secretKey: []byte("12345678901234567890123456789012345678901234567890"),
 		},
 		{
-			name:      "empty_key_padded",
+			name:      "empty_key_rejected",
 			secretKey: []byte{},
+			wantError: "secret is too short",
+		},
+		{
+			name:      "nil_key_rejected",
+			secretKey: nil,
+			wantError: "secret is too short",
 		},
 	}
 
@@ -150,7 +162,7 @@ func TestPASETOService_ValidateToken(t *testing.T) {
 	t.Run("token_from_different_key", func(t *testing.T) {
 		t.Parallel()
 
-		differentService, err := NewPASETOService([]byte("different_key_1234567890123456"))
+		differentService, err := NewPASETOService([]byte("different_key_123456789012345678"))
 		require.NoError(t, err)
 
 		token, err := differentService.GenerateTokenForUser(user, time.Hour)
@@ -233,28 +245,6 @@ func TestPASETOService_ValidateToken(t *testing.T) {
 		subject, err := claims.GetSubject()
 		require.NoError(t, err)
 		assert.Equal(t, "user:login:footer-test", subject)
-	})
-
-	t.Run("nil_key_padded_round_trips", func(t *testing.T) {
-		t.Parallel()
-
-		// ARRANGE
-		svc, err := NewPASETOService(nil)
-		require.NoError(t, err)
-
-		// ACT
-		token, err := svc.GenerateTokenForUser(user, time.Hour)
-		require.NoError(t, err)
-
-		claims, err := svc.ValidateToken(token)
-
-		// ASSERT
-		require.NoError(t, err)
-		require.NotNil(t, claims)
-
-		subject, err := claims.GetSubject()
-		require.NoError(t, err)
-		assert.Equal(t, "user:login:testuser", subject)
 	})
 
 	t.Run("GetExpirationTime_returns_expected_time", func(t *testing.T) {

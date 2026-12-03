@@ -63,6 +63,18 @@ func Run(runParams RunParams) {
 
 	slog.SetLogLoggerLevel(logLevel)
 
+	if err := checkSecrets(cfg); err != nil {
+		slog.Error(
+			"Refusing to start: AUTH_SECRET is not safe to use",
+			slog.String("error", err.Error()),
+			slog.String("hint", authSecretRotationHint(cfg)),
+		)
+
+		osExit(1)
+
+		return
+	}
+
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
 

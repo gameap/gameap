@@ -117,6 +117,16 @@
           application/json:
             schema:
               $ref: '../schemas/ErrorResponse.yaml'
+      '409':
+        description: >-
+          File is busy (`file is busy`): the game server directory is being
+          installed in a container, and the node refuses every request into
+          it until the installation is over; or the node reports the file in
+          use
+        content:
+          application/json:
+            schema:
+              $ref: '../schemas/ErrorResponse.yaml'
       '502':
         description: Daemon of the node hosting this server is not connected
         content:
@@ -183,6 +193,16 @@
               $ref: '../schemas/ErrorResponse.yaml'
       '404':
         description: Server or node not found, or the directory does not exist on the node
+        content:
+          application/json:
+            schema:
+              $ref: '../schemas/ErrorResponse.yaml'
+      '409':
+        description: >-
+          File is busy (`file is busy`): the game server directory is being
+          installed in a container, and the node refuses every request into
+          it until the installation is over; or the node reports the file in
+          use
         content:
           application/json:
             schema:
@@ -258,7 +278,11 @@
             schema:
               $ref: '../schemas/ErrorResponse.yaml'
       '409':
-        description: Item declared as a file is a non-empty directory
+        description: >-
+          Item declared as a file is a non-empty directory; or the file is busy
+          (`file is busy`): the game server directory is being installed
+          in a container, and the node refuses every request into it until
+          the installation is over, or the node reports the file in use
         content:
           application/json:
             schema:
@@ -328,6 +352,16 @@
               $ref: '../schemas/ErrorResponse.yaml'
       '404':
         description: Server or node not found
+        content:
+          application/json:
+            schema:
+              $ref: '../schemas/ErrorResponse.yaml'
+      '409':
+        description: >-
+          File is busy (`file is busy`): the game server directory is being
+          installed in a container, and the node refuses every request into
+          it until the installation is over; or the node reports the file in
+          use
         content:
           application/json:
             schema:
@@ -406,6 +440,16 @@
           application/json:
             schema:
               $ref: '../schemas/ErrorResponse.yaml'
+      '409':
+        description: >-
+          File is busy (`file is busy`): the game server directory is being
+          installed in a container, and the node refuses every request into
+          it until the installation is over; or the node reports the file in
+          use
+        content:
+          application/json:
+            schema:
+              $ref: '../schemas/ErrorResponse.yaml'
       '502':
         description: Daemon of the node hosting this server is not connected
         content:
@@ -426,6 +470,10 @@
     summary: Download file
     description: Downloads a file from the server
     operationId: downloadFile
+    security:
+      - bearerAuth: []
+      - personalAccessToken: []
+      - shortLivedToken: []
     parameters:
       - name: server
         in: path
@@ -487,6 +535,16 @@
           application/json:
             schema:
               $ref: '../schemas/ErrorResponse.yaml'
+      '409':
+        description: >-
+          File is busy (`file is busy`): the game server directory is being
+          installed in a container, and the node refuses every request into
+          it until the installation is over; or the node reports the file in
+          use
+        content:
+          application/json:
+            schema:
+              $ref: '../schemas/ErrorResponse.yaml'
       '502':
         description: Daemon of the node hosting this server is not connected
         content:
@@ -516,6 +574,10 @@
       while reading the body means the archive is incomplete and must be
       discarded.
     operationId: downloadFileManagerArchive
+    security:
+      - bearerAuth: []
+      - personalAccessToken: []
+      - shortLivedToken: []
     parameters:
       - name: server
         in: path
@@ -547,6 +609,17 @@
           minimum: 0
           maximum: 9
           default: 0
+      - name: filename
+        in: query
+        required: false
+        description: |
+          Attachment name for `Content-Disposition`. Reduced to a bare file
+          name, `.zip` is appended when missing; an empty or longer than 255
+          bytes value falls back to the directory name.
+        schema:
+          type: string
+          maxLength: 255
+        example: Half-Life_1_Echo-94.zip
     responses:
       '200':
         description: ZIP archive stream
@@ -592,6 +665,16 @@
               $ref: '../schemas/ErrorResponse.yaml'
       '404':
         description: Directory is empty or not found
+        content:
+          application/json:
+            schema:
+              $ref: '../schemas/ErrorResponse.yaml'
+      '409':
+        description: >-
+          File is busy (`file is busy`): the game server directory is being
+          installed in a container, and the node refuses every request into
+          it until the installation is over; or the node reports the file in
+          use
         content:
           application/json:
             schema:
@@ -697,7 +780,11 @@
             schema:
               $ref: '../schemas/ErrorResponse.yaml'
       '409':
-        description: Destination already exists as a non-empty directory
+        description: >-
+          Destination already exists as a non-empty directory; or the file is busy
+          (`file is busy`): the game server directory is being installed
+          in a container, and the node refuses every request into it until
+          the installation is over, or the node reports the file in use
         content:
           application/json:
             schema:
@@ -797,6 +884,16 @@
           application/json:
             schema:
               $ref: '../schemas/ErrorResponse.yaml'
+      '409':
+        description: >-
+          File is busy (`file is busy`): the game server directory is being
+          installed in a container, and the node refuses every request into
+          it until the installation is over; or the node reports the file in
+          use
+        content:
+          application/json:
+            schema:
+              $ref: '../schemas/ErrorResponse.yaml'
       '502':
         description: Daemon of the node hosting this server is not connected
         content:
@@ -862,7 +959,11 @@
             schema:
               $ref: '../schemas/ErrorResponse.yaml'
       '409':
-        description: A file with this name already exists
+        description: >-
+          A file with this name already exists; or the file is busy
+          (`file is busy`): the game server directory is being installed
+          in a container, and the node refuses every request into it until
+          the installation is over, or the node reports the file in use
         content:
           application/json:
             schema:
@@ -930,6 +1031,16 @@
               $ref: '../schemas/ErrorResponse.yaml'
       '404':
         description: Server or node not found
+        content:
+          application/json:
+            schema:
+              $ref: '../schemas/ErrorResponse.yaml'
+      '409':
+        description: >-
+          File is busy (`file is busy`): the game server directory is being
+          installed in a container, and the node refuses every request into
+          it until the installation is over; or the node reports the file in
+          use
         content:
           application/json:
             schema:
@@ -1012,6 +1123,16 @@
               $ref: '../schemas/ErrorResponse.yaml'
       '404':
         description: Server or node not found, or the file does not exist on the node
+        content:
+          application/json:
+            schema:
+              $ref: '../schemas/ErrorResponse.yaml'
+      '409':
+        description: >-
+          File is busy (`file is busy`): the game server directory is being
+          installed in a container, and the node refuses every request into
+          it until the installation is over; or the node reports the file in
+          use
         content:
           application/json:
             schema:
@@ -1143,7 +1264,11 @@
             schema:
               $ref: '../schemas/ErrorResponse.yaml'
       '409':
-        description: Destination already exists as a non-empty directory
+        description: >-
+          Destination already exists as a non-empty directory; or the file is busy
+          (`file is busy`): the game server directory is being installed
+          in a container, and the node refuses every request into it until
+          the installation is over, or the node reports the file in use
         content:
           application/json:
             schema:
@@ -1164,9 +1289,16 @@
       Computes checksums of the given files on the daemon node and waits
       for the result. Directories are not expanded: a directory path
       yields a per-item error while the whole request still succeeds.
-      Per-item failures (missing file, permission denied) are reported in
-      the item's `error` field. The request is synchronous and may take
-      up to several minutes for large files.
+      Per-item failures are reported in the item's `error` field by their
+      kind alone, such as `file not found`, `permission denied`,
+      `path is a directory`, `not a regular file` (a symbolic link, FIFO,
+      socket or device), `file is busy` or `invalid path`, and as
+      `file operation failed` when the panel does not recognise the node's
+      message. The node's own message can name paths on the node, so it
+      goes to the panel log only. While a container installation holds the
+      game server directory, the node refuses every file, and the request
+      answers 409. The request is synchronous and may take up to several
+      minutes for large files.
     operationId: hashFiles
     parameters:
       - name: server
@@ -1238,7 +1370,7 @@
                         description: File size in bytes
                       error:
                         type: string
-                        description: Per-item failure reason
+                        description: Kind of the per-item failure, see the operation description
       '400':
         description: Bad request (invalid path, unknown algorithm, or too many paths)
         content:
@@ -1259,6 +1391,15 @@
               $ref: '../schemas/ErrorResponse.yaml'
       '404':
         description: Server or node not found
+        content:
+          application/json:
+            schema:
+              $ref: '../schemas/ErrorResponse.yaml'
+      '409':
+        description: >-
+          The game server directory is being installed in a container
+          (`file is busy`): the node refused every file of the request. Try
+          again once the installation is over
         content:
           application/json:
             schema:
