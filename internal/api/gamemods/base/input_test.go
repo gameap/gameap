@@ -324,6 +324,42 @@ func TestFastRconInput_Validate(t *testing.T) {
 			},
 			wantError: "i18n[r]: invalid locale",
 		},
+		{
+			name: "rejects_the_base_locale_en",
+			input: FastRconInput{
+				Info:    "Restart map",
+				Command: "restart",
+				I18n:    domain.GameModFastRconI18n{"en": {Info: "Restart map"}},
+			},
+			wantError: "i18n must not contain the en locale",
+		},
+		{
+			name: "rejects_empty_translation_info",
+			input: FastRconInput{
+				Info:    "Restart map",
+				Command: "restart",
+				I18n:    domain.GameModFastRconI18n{"ru": {Info: ""}},
+			},
+			wantError: "i18n[ru]: info is required",
+		},
+		{
+			name: "rejects_empty_locale_key",
+			input: FastRconInput{
+				Info:    "Restart map",
+				Command: "restart",
+				I18n:    domain.GameModFastRconI18n{"": {Info: "Перезапустить карту"}},
+			},
+			wantError: "i18n[]: invalid locale",
+		},
+		{
+			name: "rejects_unnormalized_uppercase_or_underscore_locale",
+			input: FastRconInput{
+				Info:    "Restart map",
+				Command: "restart",
+				I18n:    domain.GameModFastRconI18n{"pt_BR": {Info: "Reiniciar mapa"}},
+			},
+			wantError: "i18n[pt_BR]: invalid locale",
+		},
 	}
 
 	for _, tt := range tests {
