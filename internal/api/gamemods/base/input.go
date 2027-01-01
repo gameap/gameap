@@ -67,19 +67,26 @@ type FastRconInput struct {
 	I18n    domain.GameModFastRconI18n `json:"i18n,omitempty"`
 }
 
-func (f *FastRconInput) ToDomain() domain.GameModFastRcon {
-	fastRcon := domain.GameModFastRcon{
+func (f *FastRconInput) toGameModFastRcon() domain.GameModFastRcon {
+	return domain.GameModFastRcon{
 		Info:    f.Info,
 		Command: f.Command,
 		I18n:    f.I18n,
 	}
+}
+
+func (f *FastRconInput) ToDomain() domain.GameModFastRcon {
+	fastRcon := f.toGameModFastRcon()
 	fastRcon.Normalize()
 
 	return fastRcon
 }
 
+// Validate checks what was submitted, not what survives Normalize: invalid
+// locale keys or empty translations are a mistake the client should hear about
+// instead of having the entry silently dropped.
 func (f *FastRconInput) Validate() error {
-	fastRcon := f.ToDomain()
+	fastRcon := f.toGameModFastRcon()
 	if err := fastRcon.Validate(); err != nil {
 		return api.NewValidationError(err.Error())
 	}
